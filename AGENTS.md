@@ -11,6 +11,15 @@
 - 新增依賴前說明用途；不要為尚未開發的功能預先安裝套件。
 - 個人資料存取必須限制於目前使用者，不信任客戶端提供的擁有者資訊。
 - 不提交密碼、金鑰、真實使用者資料或本機資料庫；環境變數範例只能使用假值。
-- 後端使用 pytest；優先驗證資料隔離、重複判定、匯入結果與排程規則。前端測試工具待選定。
+- 後端使用 pytest；優先驗證資料隔離、重複判定、匯入結果與排程規則。第 2 階段前端僅做 TypeScript 檢查、build、手動驗收與 HTTP smoke test，不加入前端測試框架。
 - 執行與修改相關且已存在的檢查；回報修改內容、驗證結果及未驗證項目，不宣稱未執行的檢查通過。
 - 未經使用者要求，不執行 git commit、git push 或破壞性操作；保留使用者既有修改。
+
+## 第 2 階段檢查
+
+- 啟動方式與依賴用途見 README；使用固定版本容器，避免依賴主機版本。
+- 後端：`docker compose exec backend python -m pytest -q`。
+- 前端：`docker compose exec frontend npm run typecheck` 與 `docker compose exec frontend npm run build`。
+- 整合：`docker compose config --quiet`，確認前端 `/api/health`、資料庫 SELECT 1 與 UTC，以及 db 停止時 backend 仍可啟動。
+- `/api/health` 不得連線資料庫；backend 不依賴 db healthy。
+- HTTP smoke test 不代表瀏覽器渲染已驗證；遠端 CI 未執行時須明確回報。
