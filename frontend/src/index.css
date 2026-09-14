@@ -9,3 +9,10 @@ h2 { margin-top: 0; font-size: 1.1rem; }
 button { padding: 10px 18px; border: 0; border-radius: 6px; color: white; background: #285b49; font: inherit; cursor: pointer; }
 button:disabled { opacity: 0.6; cursor: wait; }
 button:focus-visible { outline: 3px solid #ac7330; outline-offset: 3px; }
+label { display: block; margin: 18px 0 8px; }
+input { box-sizing: border-box; width: 100%; padding: 10px; border: 1px solid #879b94; border-radius: 6px; font: inherit; }
+input:focus-visible { outline: 3px solid #ac7330; outline-offset: 3px; }
+.hint { color: #b42318; font-size: 0.9rem; }
+.error { color: #b42318; }
+form button[type="submit"] { margin-top: 16px; }
+.secondary { margin-top: 16px; background: transparent; color: #285b49; border: 1px solid #285b49; }

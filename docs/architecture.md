@@ -23,14 +23,22 @@
 
 ## 仍待確認
 
-帳號建立與登入機制、資料存取套件、業務 REST API 端點與請求／回應格式，以及正式部署方式。
+單字等後續業務 REST API 端點與請求／回應格式，以及正式部署方式。認證與資料存取方案已確認，見 [認證規格](authentication.md)。
 
 ## 第 2 階段開發環境
 
 - frontend 使用 React／TypeScript、Vite 與 npm；backend 使用 Flask application factory、pip 與 pytest。
 - 固定 Node 24.21.0、Python 3.13.15、PostgreSQL 17.11，Docker 與 CI 使用相同執行環境版本。
-- 瀏覽器存取 localhost:5173；Vite 將 `/api` 代理到 `backend:5000`。後端另映射至 localhost:8000。
+- 瀏覽器存取 localhost:5173；Vite 將 `/api` 代理到 `backend:5000`，並只額外允許 Compose 服務 Host `frontend` 供 HTTP smoke 使用。後端另映射至 localhost:8000。
 - `GET /api/health` 回傳 HTTP 200 與 `{"status":"ok"}`，不讀取資料庫；backend 無 db 啟動或健康依賴。
-- db 僅在 Compose 網路內提供服務，使用 named volume、UTC 與獨立健康檢查；不建立應用資料表。
+- db 僅在 Compose 網路內提供服務，使用 named volume、UTC 與獨立健康檢查；第 2 階段不建立應用資料表，第 3 階段以 migration 加入 users。
 - 前端使用獨立 node_modules volume，原始碼 bind mount；Dockerfile 以本機開發為主。
 - CI 執行 pytest、TypeScript 檢查、build 與 Compose HTTP smoke test；React 顯示與重試行為手動驗收，不加入前端測試框架。
+
+## 第 3 階段認證與隔離
+
+- Flask-Login + Flask Cookie Session；Flask-WTF 保護全部 POST。JSON API 未登入的 401 只用於 `/api/me` 等受保護個人端點；首頁、介紹與認證入口公開。
+- SQLAlchemy／psycopg 連線 PostgreSQL，Flask-Migrate／Alembic 管理 users schema。資料庫連線延後到查詢，app factory 與 health 不查詢資料庫。
+- Session 保存 user id 與絕對到期時間，後端 user loader 載入目前使用者。前端 user_id／owner_id 不參與授權。
+- 第 4 階段資源查詢需同時限制資源 id 與目前使用者 id；本階段不提前建單字表或 CRUD。
+- 測試使用獨立、可丟棄的 PostgreSQL；CI 與 Compose 使用同一 PostgreSQL 版本。

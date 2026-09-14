@@ -2,7 +2,7 @@
 
 協助中文母語日文學習者整理散落在講義、考古題與日常生活中的單字，並透過間隔重複安排複習。
 
-目前完成第 2 階段的最小開發環境：前端頁面、REST 健康檢查、獨立 PostgreSQL 與 CI 設定；產品功能尚未實作。
+目前已完成第 2 階段開發環境，並實作第 3 階段帳號註冊、登入、登出與目前使用者資料隔離。首頁公開；單字、匯入、複習與分析尚未實作。
 
 ## MVP
 
@@ -32,10 +32,15 @@
 
 ```sh
 cp .env.example .env
+# 產生 SECRET_KEY，將結果填入 .env（不要提交真實值）。
+docker compose run --rm --no-deps backend python -c 'import secrets; print(secrets.token_hex(32))'
 docker compose up --build --wait
+docker compose exec backend flask --app app:create_app db upgrade
 ```
 
-開啟 http://localhost:5173，頁面應顯示「後端連線正常」。後端直接入口為 http://localhost:8000/api/health，回傳 `{"status":"ok"}`。此端點不檢查資料庫；backend 沒有 db 啟動依賴。
+既有第 2 階段環境請先在 `.env` 加入隨機 `SECRET_KEY`，再重新 build。範例中的 key 只是佔位值，不可用於公開部署。
+
+開啟 http://localhost:5173，未登入也能閱讀介紹、看到「後端連線正常」，並註冊或登入。後端直接入口為 http://localhost:8000/api/health，回傳 `{"status":"ok"}`。此端點不檢查資料庫；backend 沒有 db 啟動依賴。
 
 原始碼掛載至容器，前後端支援開發重載。前端啟動時以 `npm ci` 同步獨立 volume 中的依賴；更新 Python 依賴後重新執行 `docker compose up --build --wait`。這些 Dockerfile 僅供本機開發。
 
@@ -52,6 +57,7 @@ docker compose down
 
 ```sh
 docker compose config --quiet
+docker compose --profile test up --build -d --wait backend db-test
 docker compose exec backend python -m pytest -q
 docker compose exec frontend npm run typecheck
 docker compose exec frontend npm run build
@@ -62,7 +68,11 @@ docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SEL
 
 資料庫應回傳 `1` 與 `UTC`。手動驗收：確認頁面成功狀態；`docker compose stop backend` 後按「重新檢查」應顯示失敗；`docker compose start backend` 後重試應恢復。另可停止 db、重建 backend，確認健康檢查仍成功，完成後再啟動 db。
 
-GitHub Actions 在 push／PR 執行三個 job：後端 pytest、前端 TypeScript／build，以及 Compose HTTP smoke test（頁面、代理、API、資料庫與無 db 啟動）。HTTP smoke test 不驗證 React 渲染，未加入前端測試框架。遠端 CI 結果需實際觸發後確認。
+pytest 使用 `TEST_DATABASE_URL` 指定的獨立 PostgreSQL `db-test`；資料庫名稱必須以 `_test` 結尾。它使用 tmpfs，測試會清理 users，並在該測試資料庫執行 migration 降級／升級，不可指向開發或正式資料庫。
+
+只執行後端測試時，準備好 `.env` 後直接執行上述 `up --build -d --wait backend db-test` 與 pytest 兩行即可；不需預先啟動 frontend 或開發 db。`--wait` 確認 backend 與 db-test 健康後才執行測試。CI 的後端 job 使用獨立 PostgreSQL service，等待健康後執行 migration 與同一套 pytest。backend 不加入 db／db-test 的啟動依賴。
+
+GitHub Actions 在 push／PR 執行三個 job：後端搭配 PostgreSQL 執行 migration 與 pytest、前端 TypeScript／build，以及 Compose HTTP smoke test（公開頁面、註冊／登入／登出、代理、API、資料庫與無 db 啟動）。HTTP smoke test 不驗證 React 渲染，未加入前端測試框架。遠端 CI 結果需實際觸發後確認。
 
 連接埠衝突時先停止占用 5173／8000 的程序，或調整 Compose 主機端口。啟動失敗先查看 `docker compose ps` 與 `docker compose logs`；首次建置需要網路下載映像與套件。
 
@@ -75,6 +85,39 @@ GitHub Actions 在 push／PR 執行三個 job：後端 pytest、前端 TypeScrip
 | typescript | 嚴格型別檢查。 |
 | @types/react、@types/react-dom、@types/node | React 與 Vite 設定的型別。 |
 | Flask | REST API 與開發伺服器。 |
-| pytest | 後端健康檢查測試。 |
+| pytest | 後端認證、密碼、隔離、健康檢查與 migration 測試。 |
+| Flask-Login | Session 登入狀態與目前使用者。 |
+| Flask-WTF | JSON API 的 CSRF 保護。 |
+| Flask-SQLAlchemy、SQLAlchemy | 使用者模型、SQL 查詢與交易。 |
+| psycopg[binary] | PostgreSQL driver；binary extra 提供容器可用的 libpq。 |
+| Flask-Migrate、Alembic | Schema migration 與版本管理。 |
+| email-validator | Email 格式驗證；不驗證信箱所有權或寄送郵件。 |
+| Werkzeug | scrypt 密碼雜湊與驗證，列為直接依賴。 |
 
-前端使用原生 fetch；npm lockfile 固定依賴樹，Python requirements 固定直接依賴。PostgreSQL 使用官方容器，目前不加入 driver、ORM 或 migration。Python／Node／PostgreSQL 版本依據：[Python](https://www.python.org/downloads/release/python-31315/)、[Node](https://nodejs.org/en/blog/release/v24.21.0)、[PostgreSQL](https://www.postgresql.org/docs/release/17.11/)。
+前端使用原生 fetch；npm lockfile 固定依賴樹，Python requirements 固定直接依賴。PostgreSQL 使用官方容器；schema 由 migration 檔管理，不在 app 啟動時建表。Python／Node／PostgreSQL 版本依據：[Python](https://www.python.org/downloads/release/python-31315/)、[Node](https://nodejs.org/en/blog/release/v24.21.0)、[PostgreSQL](https://www.postgresql.org/docs/release/17.11/)。
+
+## 第 3 階段認證
+
+API、密碼規則、Session 邊界與驗收方式見 [認證規格](docs/authentication.md)。前端使用同源 `/api`，不儲存登入 token 到 localStorage；登入 Cookie 為 HttpOnly、SameSite=Lax。正式 HTTPS 部署需設定 `SESSION_COOKIE_SECURE=true`，目前 Compose 是本機 HTTP 設定。
+
+`SECRET_KEY` 必須由環境提供。Compose 使用 DB_HOST／POSTGRES_* 組成連線資訊；其他環境可提供 `DATABASE_URL`（`postgresql+psycopg://...`）覆蓋。測試只使用 `TEST_DATABASE_URL`。
+
+密碼必須為 12–32 個英文字母或 0–9 阿拉伯數字，區分大小寫；其他符號、Unicode 字元與空白均拒絕。
+
+註冊需輸入兩次相同密碼，前後端都會比對；密碼規則、不一致、帳號已註冊及其他失敗提示顯示紅字。登入只需輸入一次密碼。
+
+Session 自登入起固定 24 小時；取得 CSRF token 或重新整理不會延長登入。登出只清除目前瀏覽器 Cookie；沒有 auth_version／伺服器撤銷，因此登出前複製的 Cookie 到期前仍有效。
+
+新增模型變更時先產生並審查 migration，再升級：
+
+```sh
+docker compose exec backend flask --app app:create_app db migrate -m "describe change"
+docker compose exec backend flask --app app:create_app db upgrade
+docker compose exec backend flask --app app:create_app db check
+```
+
+不要在開發或正式資料庫隨意執行 downgrade。測試的 migration roundtrip 僅針對可丟棄的 `db-test`。
+
+HTTP 認證 smoke script 為 `backend/scripts/auth_smoke.py`，CI 於可丟棄環境執行 `docker compose exec -T backend python scripts/auth_smoke.py`。腳本會建立一筆隨機 `@example.com` 測試帳號，不應對正式資料庫執行。
+
+手動驗收：未登入可閱讀首頁；註冊成功後回登入頁；登入後顯示自己的 Email；重新整理保持登入；另一個瀏覽器登入不同帳號只顯示自己的 Email；登出後回登入表單且另一瀏覽器不受影響。登入或資料庫暫時不可用時，網站介紹仍可閱讀。

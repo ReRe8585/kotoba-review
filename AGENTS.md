@@ -23,3 +23,11 @@
 - 整合：`docker compose config --quiet`，確認前端 `/api/health`、資料庫 SELECT 1 與 UTC，以及 db 停止時 backend 仍可啟動。
 - `/api/health` 不得連線資料庫；backend 不依賴 db healthy。
 - HTTP smoke test 不代表瀏覽器渲染已驗證；遠端 CI 未執行時須明確回報。
+
+## 第 3 階段檢查
+
+- 依 [認證規格](docs/authentication.md) 驗證密碼、CSRF、固定 Session 期限與目前使用者隔離；首頁必須公開。
+- pytest 前執行 `docker compose --profile test up --build -d --wait backend db-test`，確保 backend 與測試資料庫均已健康；測試使用獨立 PostgreSQL，禁止指向開發或正式資料庫。
+- users schema 透過 migration 管理；啟動 app 不自動建表或升級資料庫。
+- 沿用前端 TypeScript、build、手動驗收及 HTTP smoke，不新增前端測試框架。
+- 保留第 2 階段 health 不依賴 db 的驗收；本階段不建立單字表或實作學習功能。
