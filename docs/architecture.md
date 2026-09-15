@@ -23,7 +23,7 @@
 
 ## 仍待確認
 
-單字等後續業務 REST API 端點與請求／回應格式，以及正式部署方式。認證與資料存取方案已確認，見 [認證規格](authentication.md)。
+後續匯入／複習／分析 REST API 與正式部署方式。單字 API 已確認，見 [單字規格](words.md)；認證見 [認證規格](authentication.md)。
 
 ## 第 2 階段開發環境
 
@@ -42,3 +42,10 @@
 - Session 保存 user id 與絕對到期時間，後端 user loader 載入目前使用者。前端 user_id／owner_id 不參與授權。
 - 第 4 階段資源查詢需同時限制資源 id 與目前使用者 id；本階段不提前建單字表或 CRUD。
 - 測試使用獨立、可丟棄的 PostgreSQL；CI 與 Compose 使用同一 PostgreSQL 版本。
+
+## 第 4 階段個人單字
+
+- words.user_id 外鍵連到 users；所有資源查詢同時限制目前使用者及資源 ID。
+- 顯示文字與 NFKC 比較鍵分開存；未封存資料以部分唯一索引限制使用者／詞彙／讀音組合。
+- 標籤存 JSONB 字串陣列，查詢只展開目前使用者的資料（含封存），去重後固定 Unicode 排序。
+- 沿用 Flask Blueprint、原生 fetch、React state，不新增依賴、資料服務或 tags 表。health 保持不查資料庫。

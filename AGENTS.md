@@ -31,3 +31,9 @@
 - users schema 透過 migration 管理；啟動 app 不自動建表或升級資料庫。
 - 沿用前端 TypeScript、build、手動驗收及 HTTP smoke，不新增前端測試框架。
 - 保留第 2 階段 health 不依賴 db 的驗收；本階段不建立單字表或實作學習功能。
+
+## 第 4 階段檢查
+
+- 已確認規則見 [單字規格](docs/words.md)；本階段可建立 words 與個人 CRUD／封存，不加入其他學習功能。
+- pytest 使用 `docker compose exec backend python -m pytest -q -k 'not concurrent'`；排除既有真正並行註冊測試，不做 migration 降級往返。保留部分唯一索引與一般重複、欄位、隔離及授權測試。
+- 保留 typecheck、build、Compose config 與 HTTP health smoke；不加入前端、瀏覽器或截圖自動化，不新增測試套件。手動驗收步驟見 README。

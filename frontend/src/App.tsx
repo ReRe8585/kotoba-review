@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
+import Words from './Words';
 
 type User = { id: number; email: string; timezone: string };
 type Status = 'loading' | 'ok' | 'error';
@@ -115,12 +116,12 @@ export default function App() {
   }
 
   return (
-    <main>
+    <main className={user ? 'signed-in' : undefined}>
       <p className="eyebrow">日文學習・個人單字整理</p>
       <h1>kotoba-review</h1>
       <p>把遇見的單字留下來，讓每一次複習都有方向。</p>
-      <p>這裡正在打造一個協助日文學習者整理個人單字、安排複習的工具。目前開放帳號註冊與登入，單字與複習功能尚未開放。</p>
-      <section aria-labelledby="account-title">
+      <p>登入後可以整理自己的單字、完整讀音與筆記。匯入、複習與分析功能尚未開放。</p>
+      <section className={user ? 'account-summary' : undefined} aria-labelledby="account-title">
         <h2 id="account-title">{user ? '目前帳號' : mode === 'login' ? '登入' : '註冊'}</h2>
         {checking ? <p>正在確認登入狀態…</p> : user ? <>
           <p>{user.email}</p>
@@ -153,6 +154,9 @@ export default function App() {
         <p id="account-message" role="status" aria-live="polite"
           className={messageIsError ? 'error' : undefined}>{message}</p>
       </section>
+      {user && !busy && <Words key={user.id} onUnauthorized={() => {
+        setUser(null); setExpiresAt(null); setMessageIsError(true); setMessage('登入已到期，請重新登入。');
+      }} />}
       <section aria-labelledby="environment-title">
         <h2 id="environment-title">開發環境</h2>
         <p role="status" aria-live="polite">

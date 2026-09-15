@@ -7,7 +7,7 @@ from sqlalchemy.engine import make_url
 
 from app import create_app
 from app.extensions import db
-from app.models import User
+from app.models import User, Word
 
 
 MIGRATIONS = str(Path(__file__).resolve().parents[1] / "migrations")
@@ -36,11 +36,13 @@ def database_app():
 @pytest.fixture
 def app(database_app):
     with database_app.app_context():
+        db.session.execute(db.delete(Word))
         db.session.execute(db.delete(User))
         db.session.commit()
     yield database_app
     with database_app.app_context():
         db.session.remove()
+        db.session.execute(db.delete(Word))
         db.session.execute(db.delete(User))
         db.session.commit()
 

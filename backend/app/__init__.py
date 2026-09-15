@@ -41,6 +41,8 @@ def create_app(config=None):
 
     from .auth import auth
     app.register_blueprint(auth)
+    from .words import words
+    app.register_blueprint(words)
 
     @app.get("/api/health")
     def health():
@@ -63,7 +65,7 @@ def create_app(config=None):
 
     @app.after_request
     def prevent_private_cache(response):
-        if request.path == "/api/me" or request.path.startswith("/api/auth/"):
+        if request.path == "/api/me" or request.path.startswith(("/api/auth/", "/api/words")):
             response.headers["Cache-Control"] = "no-store"
         return response
 

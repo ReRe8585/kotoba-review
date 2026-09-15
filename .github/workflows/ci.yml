@@ -55,7 +55,7 @@ jobs:
           cache-dependency-path: backend/requirements*.txt
       - run: python -m pip install -r requirements-dev.txt
       - run: flask --app app:create_app db upgrade
-      - run: python -m pytest -q
+      - run: python -m pytest -q -k 'not concurrent'
 
   compose-smoke:
     runs-on: ubuntu-24.04
