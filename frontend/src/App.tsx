@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import Words from './Words';
+import Reviews from './Reviews';
+
+const currentPage = () => window.location.hash === '#reviews' ? 'reviews' : 'words';
 
 type User = { id: number; email: string; timezone: string };
 type Status = 'loading' | 'ok' | 'error';
@@ -15,6 +18,13 @@ async function api(path: string, options: RequestInit = {}) {
 }
 
 export default function App() {
+  const [page, setPage] = useState(currentPage);
+  useEffect(() => {
+    const navigate = () => { setPage(currentPage()); window.scrollTo(0, 0); };
+    window.addEventListener('hashchange', navigate);
+    return () => window.removeEventListener('hashchange', navigate);
+  }, []);
+
   const [status, setStatus] = useState<Status>('loading');
   const [attempt, setAttempt] = useState(0);
   const [user, setUser] = useState<User | null>(null);
@@ -99,7 +109,7 @@ export default function App() {
       } else {
         setUser(action === 'login' ? body.user : null);
         setExpiresAt(action === 'login' ? body.expires_at : null);
-        setMessage(action === 'login' ? '登入成功。' : '已登出。');
+        setMessage(action === 'login' ? '' : '已登出。');
       }
     } catch (error) {
       setMessageIsError(true);
@@ -115,18 +125,32 @@ export default function App() {
     void submit(mode);
   }
 
-  return (
+  function unauthorized() {
+    setUser(null); setExpiresAt(null); setMessageIsError(true); setMessage('登入已到期，請重新登入。');
+  }
+
+  return (<>
+    {user && <header className="app-bar">
+      <div className="app-bar-inner">
+        <span className="app-brand">Kotoba Review</span>
+        <nav aria-label="主要導覽">
+          <a href="#words" aria-current={page === 'words' ? 'page' : undefined}>個人單字</a>
+          <a href="#reviews" aria-current={page === 'reviews' ? 'page' : undefined}>複習</a>
+        </nav>
+        <div className="bar-account"><span title={user.email}>{user.email}</span>
+          <button disabled={busy} onClick={() => void submit('logout')}>登出</button></div>
+      </div>
+    </header>}
     <main className={user ? 'signed-in' : undefined}>
+      {!user && <>
       <p className="eyebrow">日文學習・個人單字整理</p>
       <h1>kotoba-review</h1>
       <p>把遇見的單字留下來，讓每一次複習都有方向。</p>
-      <p>登入後可以整理自己的單字、完整讀音與筆記，也能透過 CSV 批次匯入。複習與分析功能尚未開放。</p>
-      <section className={user ? 'account-summary' : undefined} aria-labelledby="account-title">
-        <h2 id="account-title">{user ? '目前帳號' : mode === 'login' ? '登入' : '註冊'}</h2>
-        {checking ? <p>正在確認登入狀態…</p> : user ? <>
-          <p>{user.email}</p>
-          <button disabled={busy} onClick={() => void submit('logout')}>登出</button>
-        </> : <>
+      <p>登入後可以整理自己的單字、完整讀音與筆記，透過 CSV 批次匯入，並複習已到期的單字。</p>
+      </>}
+      {!user && <section aria-labelledby="account-title">
+        <h2 id="account-title">{mode === 'login' ? '登入' : '註冊'}</h2>
+        {checking ? <p>正在確認登入狀態…</p> : <>
           <form onSubmit={onSubmit} noValidate>
             <label htmlFor="email">Email</label>
             <input id="email" name="email" type="email" autoComplete="username"
@@ -151,13 +175,13 @@ export default function App() {
             setPasswordConfirmation(''); setMessage(''); setMessageIsError(false);
           }}>{mode === 'login' ? '還沒有帳號？註冊' : '已有帳號？登入'}</button>
         </>}
+      </section>}
         <p id="account-message" role="status" aria-live="polite"
           className={messageIsError ? 'error' : undefined}>{message}</p>
-      </section>
-      {user && !busy && <Words key={user.id} onUnauthorized={() => {
-        setUser(null); setExpiresAt(null); setMessageIsError(true); setMessage('登入已到期，請重新登入。');
-      }} />}
-      <section aria-labelledby="environment-title">
+      {user && !busy && (page === 'words'
+        ? <Words key={user.id} onUnauthorized={unauthorized} />
+        : <Reviews key={user.id} onUnauthorized={unauthorized} />)}
+      {!user && <section aria-labelledby="environment-title">
         <h2 id="environment-title">開發環境</h2>
         <p role="status" aria-live="polite">
           {status === 'loading' && '正在確認後端連線…'}
@@ -165,7 +189,7 @@ export default function App() {
           {status === 'error' && '目前無法連線後端，請確認服務後重試。'}
         </p>
         <button disabled={status === 'loading'} onClick={() => setAttempt((value) => value + 1)}>重新檢查</button>
-      </section>
-    </main>
+      </section>}
+    </main></>
   );
 }

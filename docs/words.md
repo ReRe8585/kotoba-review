@@ -34,11 +34,13 @@
 
 封存保留資料、不提供還原、封存資料唯讀；允許重新新增相同單字。未封存 (user_id, normalized_term, normalized_reading) 部分唯一索引保證重複限制；同詞不同讀音允許，不同意思不解除限制。
 
+單字詳情 drawer 以主摘要（日文詞彙、獨立讀音、中文意思）及補充資訊分區，欄位名稱小而淡、內容大而深。沒有值的選填欄位隱藏；短欄位桌機兩欄、窄螢幕單欄，例句／筆記保留空白與換行，標籤採 chip。固定 header 的 X 按鈕標示「關閉單字詳情」，固定 footer 保留編輯與封存；內容獨立捲動，不改變資料或操作規則。
+
 ## 範圍與驗證
 
-沿用既有套件，不新增 tags 表、永久刪除、複習、分析、題目或內建內容。表單提供本人既有標籤點選及自由新增，不做標籤管理或篩選。第 5 階段加入下列 CSV 匯入。
+沿用既有套件，不新增 tags 表、永久刪除、分析、題目或內建內容。表單提供本人既有標籤點選及自由新增，不做標籤管理或篩選。第 5 階段加入下列 CSV 匯入，第 6 階段加入最小複習。
 
-執行 PostgreSQL pytest、migration upgrade/check、TypeScript、build、Compose config 與 HTTP health smoke。不執行 migration 降級往返或真正並行新增測試；不新增前端／瀏覽器自動化及測試套件。測試 fixture 先清 words 再清 users。手動驗收見 README。
+執行 PostgreSQL pytest、migration upgrade/check、TypeScript、build、Compose config 與 HTTP health smoke。不執行 migration 降級往返或真正並行新增測試；不新增前端／瀏覽器自動化及測試套件。測試 fixture 依序清 review_history、words、users。手動驗收見 README。
 
 ## 第 5 階段 CSV 匯入
 
@@ -75,3 +77,51 @@ results 新增 row（試算表列號，含標頭及空白列，儲存格內換�
 ### 前端
 
 列表上方「匯入 CSV」開啟獨立 drawer，檔案附近固定顯示「標籤以 | 分隔，例如：動詞|講義」及範例下載；一般單字表單不顯示此 CSV 說明。FormData 使用瀏覽器 boundary，匯入 timeout 為 60 秒；提交時禁止重複點擊與關閉，無自動重送。結果留在當次畫面，可只看失敗／未完成；成功或未知結果會刷新未封存列表及標籤建議，清除搜尋並返回第一頁。沒有背景工作、通知、歷史、匯出、Excel 或 Google Sheets 串接。
+
+## 第 6 階段最小複習
+
+### 排程與資料
+
+migration `6b23cd45ef67` 新增 words.review_stage（0–6，預設 0）、next_review_at（UTC，預設 now()）、last_reviewed_at（UTC，可為 null），保留既有資料且立即到期。新建單字（包括沿用既有匯入建立的單字）使用同一預設值；未封存到期查詢有 (user_id, next_review_at, id) 部分索引。
+
+review_history 保存 id、user_id → users、word_id → words、reviewed_at、meaning_recalled（boolean）與 reading_recalled（nullable boolean），不保存暫存輸入或建立 review session table。不提供歷史管理 API。封存單字保留所有歷史。
+
+只選本人未封存且 next_review_at <= 現在時間的單字，按 next_review_at ASC、id ASC，固定上限 20。一次讀取不改排程。任一需回想項目未記得，review_stage = 0 並於作答起 24 小時後到期；全部記得升階，最高 6，六階依序為 1、3、7、14、30、60 天。reading 為 null 時僅看 meaning_recalled，reading_recalled 必須為 null。每天固定 24 小時，不採曆日計算。
+
+PATCH 後正規化的 term、reading 或 meaning 有改變，重設 stage = 0、立即到期；metadata 與答案值未變不重設。last_reviewed_at 保留實際作答時間。CRUD 原回應欄位不變，不能由前端寫入排程欄位。
+
+### REST API
+
+`GET /api/reviews/due` 不接受查詢參數，回傳目前總待複習數與最多 20 筆卡片：
+
+```json
+{"total_due": 21, "words": [{"id": 1, "term": "食べる", "reading": "たべる", "meaning": "吃", "review_token": "opaque-signed-snapshot"}]}
+```
+
+答案隨卡片傳至前端，但揭示前不呈現在畫面或可近用樹中；不作自動判分。review_token 是伺服器以 SECRET_KEY 簽署的答案／排程快照，不能自行產生或替代登入。metadata 編輯不使卡片失效。
+
+`POST /api/reviews/{word_id}` 使用 Session 與 X-CSRFToken，JSON 恰好包含：
+
+```json
+{"meaning_recalled": true, "reading_recalled": false, "review_token": "opaque-signed-snapshot"}
+```
+
+自評必須是 JSON boolean；未儲存 reading 的單字必須傳 reading_recalled: null。拒絕 user_id、owner_id、暫存答案及其他欄位。201 回應：
+
+```json
+{"review": {"review_stage": 0, "next_review_at": "2026-09-17T08:00:00+00:00", "reviewed_at": "2026-09-16T08:00:00+00:00", "meaning_recalled": true, "reading_recalled": false}}
+```
+
+未登入 JSON 401（缺 CSRF 寫入可能先回 400），他人與不存在 ID 均 404，格式／自評錯誤 400。封存、未到期、卡片快照失效或重複提交均 409 `review_stale`，前端只提示「這張卡片已更新或不再待複習，請重新載入待複習單字。」，不追加斷線說明、不自動重送；資料庫錯誤沿用 503。個人成功與失敗回應均 no-store；請求沿用 16 KiB 上限。
+
+提交時先鎖定本人 word row，再核對到期與快照；單字編輯、封存採同一 row lock。作答時間採取得鎖後的 UTC 時間；寫入 history 與 schedule 為同一交易。重複提交即使等到下次到期，也因快照過時而被拒絕。中途離開只放棄本機未作答狀態，已提交資料保留。
+
+### 前端與驗證
+
+登入後以固定置頂導覽列切換個人單字與複習兩個頁面，帳號資訊及登出位於導覽列。採原生 hash 導覽（#words／#reviews），支援重新整理與瀏覽器上一頁／下一頁，不新增套件。開始前使用最大寬 720px 的置中介紹「先回想，再看答案」與三步驟說明，搭配單張「今日待複習」狀態卡；數量沿用 API 回傳的總待複習數（不限於本輪 20 筆，不改成曆日篩選）。有資料時顯示本輪最多 20 筆、開始複習及重新整理；0 筆時顯示新增單字提示並只保留重新整理。按開始時再次取得最新卡片，以等寬 toolbar 顯示目前筆數／本輪總數、已完成進度與結束複習。移除頁面標題及外層卡片，主卡最大寬 760px、高 460px，長內容可捲動；正面置中顯示醒目的日文詞彙，不提供讀音或意思輸入欄位。按卡片內帶分隔線 footer 的「顯示答案 →」後顯示完整答案並自評。背面維持相同尺寸及 footer，以 2×2 等尺寸按鈕呈現四個選項；無讀音時仍只有兩個選項。
+
+有 reading 時自評為「都想不起來／只記得意思／只記得讀音／意思和讀音都記得」；沒有 reading 時為「想不起意思／記得意思」。提交成功換下一張並回到正面。不收集、傳送、儲存或分析使用者的回想文字。
+
+CSS 3D transform 翻面，隱藏面不掛載內容並設 aria-hidden，避免 Tab 或螢幕閱讀器重複存取；減少動態效果偏好直接切換。完成顯示本輪完成數及各自評數量，重新取得剩餘數量，有剩餘時可「繼續複習」。重新載入開始新一輪；斷線時明示最後一次提交可能已儲存，不自動重試。
+
+pytest 覆蓋到期、上限／排序、六段間隔／封頂、失敗重設、meaning-only、隔離／CSRF、過時提交、編輯重設、封存保留歷史、中途離開及舊資料向前升級。CI 沿用全套 pytest 與前端檢查，不加套件或瀏覽器自動化。桌機／窄螢幕、鍵盤、螢幕閱讀器與減少動態效果的手動驗收見 README。

@@ -23,7 +23,7 @@
 
 ## 仍待確認
 
-後續匯入／複習／分析 REST API 與正式部署方式。單字 API 已確認，見 [單字規格](words.md)；認證見 [認證規格](authentication.md)。
+後續分析 REST API 與正式部署方式。單字、匯入與複習 API 已確認，見 [單字規格](words.md)；認證見 [認證規格](authentication.md)。
 
 ## 第 2 階段開發環境
 
@@ -49,3 +49,11 @@
 - 顯示文字與 NFKC 比較鍵分開存；未封存資料以部分唯一索引限制使用者／詞彙／讀音組合。
 - 標籤存 JSONB 字串陣列，查詢只展開目前使用者的資料（含封存），去重後固定 Unicode 排序。
 - 沿用 Flask Blueprint、原生 fetch、React state，不新增依賴、資料服務或 tags 表。health 保持不查資料庫。
+
+## 第 6 階段最小複習
+
+- words 保存 review_stage、next_review_at、last_reviewed_at；review_history 保存 owner、word、自評布林與作答 UTC 時間。未測讀音存 null；無 session table 或暫存答案欄位。
+- 排程在自評寫入時同步計算，待複習以資料庫時間欄位查詢；不需要背景排程器。本人未封存單字以 (user_id, next_review_at, id) 部分索引查詢。
+- GET 發回以伺服器 SECRET_KEY 簽署的卡片快照 token，POST 鎖定本人 word row 後核對目前答案與排程、確實到期才接受；更新單字／封存使用同一 row lock。歷史和排程同交易提交。token 不取代 Session 或 CSRF，不存 session 資料表。
+- 以原生 hash 導覽分開單字與複習頁，置頂列提供導覽、帳號及登出；React state 保存單輪進度與翻面狀態，CSS 3D 翻面；隱藏面的內容不掛載。prefers-reduced-motion 直接切換。離開或重新整理不保留本輪 UI，但已提交歷史保留。
+- 所有複習回應 no-store，health 與 app 啟動仍不連資料庫；沿用既有套件、Docker 與 CI。

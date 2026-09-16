@@ -182,10 +182,13 @@ export default function Words({onUnauthorized}: {onUnauthorized: () => void}) {
         <button disabled={busy || page * 20 >= total} onClick={() => setPage(page + 1)}>下一頁</button></div>
     </>}
     {!drawerOpen && <p className="error" role="status">{message}</p>}
-    {drawerOpen && <dialog ref={dialog} className="word-drawer" aria-labelledby="drawer-title"
+    {drawerOpen && <dialog ref={dialog} className={`word-drawer${editing ? '' : ' details-drawer'}`} aria-labelledby="drawer-title"
       onCancel={event => {event.preventDefault(); closeDrawer();}}>
       <header className="drawer-header"><h2 id="drawer-title">{editing ? selected ? '編輯單字' : '新增單字' : '單字詳情'}</h2>
-        <button type="button" className="secondary" aria-label="關閉單字面板" disabled={busy} onClick={closeDrawer}>關閉</button></header>
+        {editing ? <button type="button" className="secondary" aria-label="關閉單字面板" disabled={busy} onClick={closeDrawer}>關閉</button>
+          : <button type="button" className="details-close" aria-label="關閉單字詳情" disabled={busy} onClick={closeDrawer}>
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+          </button>}</header>
       {editing ? <form onSubmit={save} noValidate>
       <p className="error" role="status">{message}</p>
       {Object.entries(labels).map(([key, label]) => <div key={key}>
@@ -229,19 +232,35 @@ export default function Words({onUnauthorized}: {onUnauthorized: () => void}) {
       {fields.tags && <p id="tag-error" className="error">{fields.tags}</p>}
       <div className="actions"><button type="submit" disabled={busy}>{busy ? '儲存中…' : '儲存'}</button>
         <button type="button" className="secondary" disabled={busy} onClick={closeEditor}>取消</button></div>
-    </form> : selected && <article className="word-details">
+    </form> : selected && <><article className="word-details" tabIndex={0} aria-label="單字詳情內容">
       <p className="error" role="status">{message}</p>
-      <h3>{selected.term}{selected.archived_at && '（已封存）'}</h3>
-      <dl>
-        <dt>完整讀音</dt><dd>{selected.reading || '-'}</dd>
-        <dt>中文意思</dt><dd>{selected.meaning}</dd>
-        {(['part_of_speech', 'example', 'notes', 'source'] as const).map(key => <div key={key}>
-        <dt>{labels[key]}</dt><dd>{selected[key] || '-'}</dd></div>)}
-        <dt>預估 JLPT 等級</dt><dd>{selected.jlpt_level || '-'}</dd>
-        <dt>標籤</dt><dd>{selected.tags.join('、') || '-'}</dd></dl>
-      {!selected.archived_at && <div className="actions"><button disabled={busy} onClick={() => startEdit(selected)}>編輯</button>
-        <button className="secondary" disabled={busy} onClick={() => void archive()}>封存</button></div>}
-    </article>}
+      <div className="details-summary">
+        {selected.archived_at && <p className="details-archive-status">已封存</p>}
+        <h3>{selected.term}</h3>
+        {selected.reading && <p className="details-reading" aria-label="完整讀音">{selected.reading}</p>}
+        <dl className="details-meaning"><dt>中文意思</dt><dd>{selected.meaning}</dd></dl>
+      </div>
+      {(selected.part_of_speech || selected.jlpt_level || selected.source || selected.example || selected.notes || selected.tags.length > 0) &&
+        <div className="details-extra">
+          <h4>補充資訊</h4>
+            {(selected.part_of_speech || selected.jlpt_level) && <dl className="details-short-fields">
+              {selected.part_of_speech && <div><dt>詞性</dt><dd>{selected.part_of_speech}</dd></div>}
+              {selected.jlpt_level && <div><dt>預估 JLPT 等級</dt><dd>{selected.jlpt_level}</dd></div>}
+            </dl>}
+          <dl>
+            {selected.source && <div className="details-field"><dt>來源</dt><dd>{selected.source}</dd></div>}
+            {(['example', 'notes'] as const).map(key => selected[key] && <div className="details-text-block" key={key}>
+              <dt>{labels[key]}</dt><dd>{selected[key]}</dd>
+            </div>)}
+            {selected.tags.length > 0 && <div className="details-field"><dt>標籤</dt>
+              <dd className="card-tags">{selected.tags.map(tag => <span key={tag}>{tag}</span>)}</dd>
+            </div>}
+          </dl>
+        </div>}
+    </article>
+      {!selected.archived_at && <footer className="details-footer"><button disabled={busy} onClick={() => startEdit(selected)}>編輯</button>
+        <button className="secondary" disabled={busy} onClick={() => void archive()}>封存</button></footer>}
+    </>}
     </dialog>}
   </section>;
 }

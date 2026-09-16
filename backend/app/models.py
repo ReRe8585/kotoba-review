@@ -2,7 +2,7 @@ from datetime import datetime
 import unicodedata
 
 from flask_login import UserMixin
-from sqlalchemy import DateTime, String, Text, ForeignKey, Index, func, text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, String, Text, ForeignKey, Index, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -32,6 +32,9 @@ class Word(db.Model):
         Index("uq_words_active", "user_id", "normalized_term", "normalized_reading",
               unique=True, postgresql_where=text("archived_at IS NULL")),
         Index("ix_words_user_created", "user_id", "created_at", "id"),
+        Index("ix_words_user_due", "user_id", "next_review_at", "id",
+              postgresql_where=text("archived_at IS NULL")),
+        CheckConstraint("review_stage BETWEEN 0 AND 6", name="ck_words_review_stage"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -50,6 +53,9 @@ class Word(db.Model):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review_stage: Mapped[int] = mapped_column(nullable=False, server_default="0")
+    next_review_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    last_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     def public_data(self):
         fields = ("id", "term", "reading", "meaning", "part_of_speech", "example",
@@ -63,3 +69,15 @@ class Word(db.Model):
             value = getattr(self, field)
             result[field] = value.isoformat() if value else None
         return result
+
+
+class ReviewHistory(db.Model):
+    __tablename__ = "review_history"
+    __table_args__ = (Index("ix_review_history_user_word", "user_id", "word_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    word_id: Mapped[int] = mapped_column(ForeignKey("words.id"), nullable=False)
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    meaning_recalled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    reading_recalled: Mapped[bool | None] = mapped_column(Boolean)

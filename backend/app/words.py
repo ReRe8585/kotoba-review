@@ -89,8 +89,9 @@ def failure(code, message, status=400, fields=None):
     return {"error": {"code": code, "message": message, "fields": fields or {}}}, status
 
 
-def owned(word_id):
-    word = db.session.scalar(db.select(Word).where(Word.id == word_id, Word.user_id == current_user.id))
+def owned(word_id, lock=False):
+    statement = db.select(Word).where(Word.id == word_id, Word.user_id == current_user.id)
+    word = db.session.scalar(statement.with_for_update() if lock else statement)
     if word is None:
         abort(404)
     return word
@@ -175,7 +176,7 @@ def get_word(word_id):
 @words.patch("/api/words/<int:word_id>")
 @login_required
 def edit_word(word_id):
-    word = owned(word_id)
+    word = owned(word_id, lock=True)
     if word.archived_at:
         return failure("word_archived", "封存單字只能查看。", 409)
     body = request.get_json(silent=True)
@@ -184,6 +185,10 @@ def edit_word(word_id):
     values, errors = validate({**{field: getattr(word, field) for field in FIELDS}, **body})
     if errors:
         return failure("validation_failed", "請修正欄位。", fields=errors)
+    previous = word.public_data()
+    if any(values[field] != previous[field] for field in ("term", "reading", "meaning")):
+        word.review_stage = 0
+        word.next_review_at = datetime.now(timezone.utc)
     for field, value in values.items():
         setattr(word, field, value)
     word.updated_at = datetime.now(timezone.utc)
@@ -193,7 +198,7 @@ def edit_word(word_id):
 @words.post("/api/words/<int:word_id>/archive")
 @login_required
 def archive_word(word_id):
-    word = owned(word_id)
+    word = owned(word_id, lock=True)
     if request.get_json(silent=True) != {}:
         return failure("invalid_fields", "封存請傳送空物件。")
     if word.archived_at is None:
