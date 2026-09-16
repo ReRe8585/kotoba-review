@@ -1,4 +1,5 @@
 from datetime import datetime
+import unicodedata
 
 from flask_login import UserMixin
 from sqlalchemy import DateTime, String, Text, ForeignKey, Index, func, text
@@ -54,6 +55,10 @@ class Word(db.Model):
         fields = ("id", "term", "reading", "meaning", "part_of_speech", "example",
                   "notes", "source", "jlpt_level", "tags")
         result = {field: getattr(self, field) for field in fields}
+        # Older rows retain their original storage; all clients see canonical text.
+        for field in ("term", "reading"):
+            if result[field] is not None:
+                result[field] = unicodedata.normalize("NFKC", result[field])
         for field in ("created_at", "updated_at", "archived_at"):
             value = getattr(self, field)
             result[field] = value.isoformat() if value else None

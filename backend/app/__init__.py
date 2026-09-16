@@ -37,12 +37,23 @@ def create_app(config=None):
     db.init_app(app)
     migrate.init_app(app, db)
     login_manager.init_app(app)
+
+    @app.before_request
+    def import_request_limit():
+        # Must run BEFORE CSRFProtect: CSRF reads request.form and parses multipart.
+        # Flask 3.1 supports per-request limits. The default remains 16 KiB.
+        if request.endpoint == "csv_import.import_words" and request.method == "POST":
+            request.max_content_length = 1024 * 1024 + 64 * 1024
+            request.max_form_parts = 2
+
     csrf.init_app(app)
 
     from .auth import auth
     app.register_blueprint(auth)
     from .words import words
     app.register_blueprint(words)
+    from .csv_import import csv_import
+    app.register_blueprint(csv_import)
 
     @app.get("/api/health")
     def health():

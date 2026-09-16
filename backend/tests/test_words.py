@@ -82,6 +82,23 @@ def test_duplicate_keys_and_rollback(signed, app):
     assert signed.get("/api/words").json["total"] == 5
 
 
+def test_canonical_storage_and_legacy_display(signed, app):
+    response = create(signed, term="ﾎﾟｽﾄ", reading="ﾎﾟｽﾄ", meaning="郵筒")
+    assert response.status_code == 201
+    word_id = response.json["word"]["id"]
+    assert response.json["word"]["term"] == response.json["word"]["reading"] == "ポスト"
+    with app.app_context():
+        word = db.session.get(Word, word_id)
+        assert word.term == word.reading == "ポスト"
+        word.term = word.reading = "ﾎﾟｽﾄ"
+        db.session.commit()
+    assert signed.get(f"/api/words/{word_id}").json["word"]["term"] == "ポスト"
+    assert signed.get("/api/words").json["words"][0]["reading"] == "ポスト"
+    duplicate = create(signed, term="ポスト", reading="ポスト")
+    assert duplicate.status_code == 409
+    assert duplicate.json["error"]["message"] == "已有相同詞彙與讀音的單字。"
+
+
 def test_edit_archive_and_recreate(signed, app):
     first = create(signed).json["word"]
     second = create(signed, term="ねこ", reading=None).json["word"]

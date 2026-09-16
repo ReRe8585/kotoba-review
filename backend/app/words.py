@@ -47,6 +47,10 @@ def validate(body):
         raw = body.get(field)
         try:
             value = clean("" if raw is None else raw, limit, field in {"example", "notes"})
+            if field in {"term", "reading"}:
+                value = ud.normalize("NFKC", value)
+                if len(value) > limit:
+                    raise ValueError(f"最多 {limit} 個字元。")
             if field in {"term", "meaning"} and not value:
                 raise ValueError("此欄位必填。")
             if field in {"term", "reading"} and any(c.isspace() for c in value):
@@ -71,6 +75,8 @@ def validate(body):
         cleaned = [clean(tag, 20) for tag in tags]
         if any(not tag for tag in cleaned):
             raise ValueError("標籤不可空白。")
+        if any("|" in tag for tag in cleaned):
+            raise ValueError("單一標籤不可包含 |。")
         values["tags"] = list(dict.fromkeys(cleaned))
     except ValueError as exc:
         errors["tags"] = str(exc)
@@ -90,14 +96,23 @@ def owned(word_id):
     return word
 
 
-def save(word, status=200):
+def persist_word(word):
+    """Commit one word; return its id, or None for active-word duplication."""
     try:
+        db.session.flush()
+        word_id = word.id
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
         if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) == "uq_words_active":
-            return failure("word_exists", "已有相同詞彙與讀音的未封存單字。", 409)
+            return None
         raise
+    return word_id
+
+
+def save(word, status=200):
+    if persist_word(word) is None:
+        return failure("word_exists", "已有相同詞彙與讀音的單字。", 409)
     return {"word": word.public_data()}, status
 
 

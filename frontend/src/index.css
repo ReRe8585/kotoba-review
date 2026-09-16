@@ -14,6 +14,7 @@ input { box-sizing: border-box; width: 100%; padding: 10px; border: 1px solid #8
 input:focus-visible { outline: 3px solid #ac7330; outline-offset: 3px; }
 .hint { color: #b42318; font-size: 0.9rem; }
 .error { color: #b42318; }
+.required-label { color: #b42318; font-size: 0.85rem; font-weight: 600; }
 form button[type="submit"] { margin-top: 16px; }
 .secondary { margin-top: 16px; background: transparent; color: #285b49; border: 1px solid #285b49; }
 textarea, select { box-sizing: border-box; width: 100%; padding: 10px; border: 1px solid #879b94; border-radius: 6px; font: inherit; }
@@ -41,6 +42,8 @@ article, .word-list p, button { overflow-wrap: anywhere; }
 .word-drawer::backdrop { background: rgb(20 35 29 / 40%); }
 .drawer-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .drawer-header h2 { margin: 0; }
+.word-details dt { font-size: 0.85rem; font-weight: 700; color: #52685f; letter-spacing: 0.04em; }
+.word-details dd { font-size: 1rem; font-weight: 400; line-height: 1.7; margin: 6px 0 22px; }
 .word-drawer form > .actions { position: sticky; bottom: -24px; background: white; padding: 12px 0 24px; border-top: 1px solid #dbe2dc; }
 .word-drawer form > .actions button { margin-top: 0; }
 .tag-control { position: relative; }
@@ -53,6 +56,14 @@ article, .word-list p, button { overflow-wrap: anywhere; }
 .tag-suggestions button { width: 100%; text-align: left; background: white; color: #285b49; }
 .tag-suggestions button:hover, .tag-suggestions button:focus { background: #edf3ee; }
 .no-suggestions { padding: 10px; color: #52685f; }
+.import-button { margin: 0 0 0 12px; }
+.import-filter { display: flex; gap: 8px; align-items: center; }
+.import-filter input { width: auto; }
+.import-results { padding-left: 0; list-style: none; }
+.import-results > li { padding: 12px 0; border-bottom: 1px solid #dbe2dc; overflow-wrap: anywhere; }
+.import-results p { margin: 6px 0; }
+.import-guidelines { padding-left: 20px; line-height: 1.8; }
+.separator-symbol { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; padding: 1px 6px; margin: 0 2px; border: 1px solid #c5d1c9; border-radius: 4px; background: #edf3ee; white-space: nowrap; }
 @media (max-width: 640px) {
   main, .signed-in { margin: 16px auto; padding: 12px; }
   section { padding: 16px; margin-top: 24px; }

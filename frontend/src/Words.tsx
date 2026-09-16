@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import CsvImport from './CsvImport';
 
 type Draft = { term: string; reading: string; meaning: string; part_of_speech: string;
   example: string; notes: string; source: string; jlpt_level: string; tags: string[] };
@@ -31,22 +32,25 @@ export default function Words({onUnauthorized}: {onUnauthorized: () => void}) {
   const [newTag, setNewTag] = useState('');
   const [tagFocused, setTagFocused] = useState(false);
   const [success, setSuccess] = useState('');
+  const [importOpen, setImportOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const editorOpener = useRef<HTMLElement | null>(null);
   const initialDraft = useRef('');
   const tagInput = useRef<HTMLInputElement>(null);
+  const drawerOpen = editing || selected !== null;
   useEffect(() => {
-    if (!editing) return;
+    if (!drawerOpen) return;
     const previousFocus = editorOpener.current;
-    dialog.current?.showModal();
+    const panel = dialog.current;
+    panel?.showModal();
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
-      dialog.current?.close();
+      panel?.close();
       document.body.style.overflow = overflow;
       previousFocus?.focus();
     };
-  }, [editing]);
+  }, [drawerOpen]);
   const alive = useRef(true);
   const unauthorized = useRef(onUnauthorized);
   unauthorized.current = onUnauthorized;
@@ -84,6 +88,7 @@ export default function Words({onUnauthorized}: {onUnauthorized: () => void}) {
   }, [q, page, archived, revision]);
 
   async function show(id: number) {
+    editorOpener.current = document.activeElement as HTMLElement | null;
     setBusy(true); setMessage(''); setFields({});
     try { const body = await request(`/api/words/${id}`); setSelected(body.word); setEditing(false); }
     catch (error) { setMessage(error instanceof Error ? error.message : '連線失敗。'); }
@@ -91,7 +96,7 @@ export default function Words({onUnauthorized}: {onUnauthorized: () => void}) {
   }
 
   function startEdit(word: Word | null) {
-    editorOpener.current = document.activeElement as HTMLElement | null;
+    if (!drawerOpen) editorOpener.current = document.activeElement as HTMLElement | null;
     setSelected(word); setEditing(true); setFields({}); setMessage(''); setNewTag(''); setSuccess(''); setTagFocused(false);
     const next = word ? {...empty, ...word, reading: word.reading ?? '', part_of_speech: word.part_of_speech ?? '',
       example: word.example ?? '', notes: word.notes ?? '', source: word.source ?? '', jlpt_level: word.jlpt_level ?? ''} : {...empty, tags: []};
@@ -99,14 +104,21 @@ export default function Words({onUnauthorized}: {onUnauthorized: () => void}) {
   }
 
   function closeEditor() {
-    if (busy) return;
-    if ((JSON.stringify(draft) !== initialDraft.current || newTag.length > 0)
-      && !window.confirm('有尚未儲存的內容，確定放棄並關閉？')) return;
+    if (busy) return false;
+    if (editing && (JSON.stringify(draft) !== initialDraft.current || newTag.length > 0)
+      && !window.confirm('有尚未儲存的內容，確定放棄並關閉？')) return false;
     setEditing(false); setMessage(''); setFields({});
+    return true;
+  }
+
+  function closeDrawer() {
+    if (editing && !closeEditor()) return;
+    if (!busy) { setSelected(null); setMessage(''); }
   }
 
   function addTag(value: string) {
     const tag = value.trim().normalize('NFC');
+    if (tag.includes('|')) { setFields({...fields, tags: '單一標籤不可包含 |。'}); return false; }
     if (!tag || Array.from(tag).length > 20 || /[\p{C}\r\n\u2028\u2029]/u.test(tag)) {
       setFields({...fields, tags: '標籤需為 1–20 字元，不可包含換行或控制字元。'}); return false;
     }
@@ -144,13 +156,19 @@ export default function Words({onUnauthorized}: {onUnauthorized: () => void}) {
   return <section className="words-workspace" aria-labelledby="words-title">
     <h2 id="words-title">{archived ? '已封存單字' : '個人單字'}</h2>
     <button disabled={busy} onClick={() => startEdit(null)}>新增單字</button>
+    <button className="secondary import-button" disabled={busy} onClick={() => setImportOpen(true)}>匯入 CSV</button>
+    {importOpen && <CsvImport onClose={() => setImportOpen(false)} onUnauthorized={() => unauthorized.current()}
+      onRefresh={() => {
+        setRows([]); setLoading(true); setArchived(false); setSearch(''); setQ(''); setPage(1); setSelected(null);
+        setRevision(value => value + 1);
+      }} />}
     <form className="word-toolbar" onSubmit={event => {event.preventDefault(); setSuccess(''); setPage(1); setQ(search); setRevision(value => value + 1);}}>
       <label htmlFor="word-search">搜尋詞彙、讀音或中文意思</label>
       <input id="word-search" value={search} onChange={event => setSearch(event.target.value)} />
       <button disabled={busy} type="submit">搜尋</button>
       <button type="button" className="secondary" disabled={busy} onClick={() => {
         setRows([]); setLoading(true); setArchived(!archived); setPage(1); setSelected(null); setSuccess('');
-      }}>{archived ? '返回未封存單字' : '查看已封存單字'}</button>
+      }}>{archived ? '返回單字列表' : '查看已封存單字'}</button>
     </form>
     <p role="status">{success}</p>
     {loading ? <p>載入中…</p> : <>
@@ -163,15 +181,15 @@ export default function Words({onUnauthorized}: {onUnauthorized: () => void}) {
       <div className="actions"><button disabled={busy || page === 1} onClick={() => setPage(page - 1)}>上一頁</button>
         <button disabled={busy || page * 20 >= total} onClick={() => setPage(page + 1)}>下一頁</button></div>
     </>}
-    {!editing && <p className="error" role="status">{message}</p>}
-    {editing && <dialog ref={dialog} className="word-drawer" aria-labelledby="drawer-title"
-      onCancel={event => {event.preventDefault(); closeEditor();}}>
-      <header className="drawer-header"><h2 id="drawer-title">{selected ? '編輯單字' : '新增單字'}</h2>
-        <button type="button" className="secondary" aria-label="關閉單字表單" disabled={busy} onClick={closeEditor}>關閉</button></header>
-      <form onSubmit={save} noValidate>
+    {!drawerOpen && <p className="error" role="status">{message}</p>}
+    {drawerOpen && <dialog ref={dialog} className="word-drawer" aria-labelledby="drawer-title"
+      onCancel={event => {event.preventDefault(); closeDrawer();}}>
+      <header className="drawer-header"><h2 id="drawer-title">{editing ? selected ? '編輯單字' : '新增單字' : '單字詳情'}</h2>
+        <button type="button" className="secondary" aria-label="關閉單字面板" disabled={busy} onClick={closeDrawer}>關閉</button></header>
+      {editing ? <form onSubmit={save} noValidate>
       <p className="error" role="status">{message}</p>
       {Object.entries(labels).map(([key, label]) => <div key={key}>
-        <label htmlFor={`word-${key}`}>{label}</label>
+        <label htmlFor={`word-${key}`}>{label}{(key === 'term' || key === 'meaning') && <span className="required-label"> *必填</span>}</label>
         {key === 'example' || key === 'notes'
           ? <textarea id={`word-${key}`} aria-invalid={!!fields[key]} aria-describedby={`error-${key}`} disabled={busy} value={draft[key]} onChange={event => setDraft({...draft, [key]: event.target.value})} />
           : <input id={`word-${key}`} autoFocus={key === 'term'} placeholder={key === 'reading' ? '含漢字的詞彙必填' : undefined}
@@ -211,16 +229,19 @@ export default function Words({onUnauthorized}: {onUnauthorized: () => void}) {
       {fields.tags && <p id="tag-error" className="error">{fields.tags}</p>}
       <div className="actions"><button type="submit" disabled={busy}>{busy ? '儲存中…' : '儲存'}</button>
         <button type="button" className="secondary" disabled={busy} onClick={closeEditor}>取消</button></div>
-    </form></dialog>}
-    {!editing && selected && <article>
+    </form> : selected && <article className="word-details">
+      <p className="error" role="status">{message}</p>
       <h3>{selected.term}{selected.archived_at && '（已封存）'}</h3>
-      <p>完整讀音：{selected.reading || '未填'}</p><p>中文意思：{selected.meaning}</p>
-      <dl>{(['part_of_speech', 'example', 'notes', 'source'] as const).map(key => <div key={key}>
-        <dt>{labels[key]}</dt><dd>{selected[key] || '未填'}</dd></div>)}
-        <dt>預估 JLPT 等級</dt><dd>{selected.jlpt_level || '未填'}</dd>
-        <dt>標籤</dt><dd>{selected.tags.join('、') || '未填'}</dd></dl>
+      <dl>
+        <dt>完整讀音</dt><dd>{selected.reading || '-'}</dd>
+        <dt>中文意思</dt><dd>{selected.meaning}</dd>
+        {(['part_of_speech', 'example', 'notes', 'source'] as const).map(key => <div key={key}>
+        <dt>{labels[key]}</dt><dd>{selected[key] || '-'}</dd></div>)}
+        <dt>預估 JLPT 等級</dt><dd>{selected.jlpt_level || '-'}</dd>
+        <dt>標籤</dt><dd>{selected.tags.join('、') || '-'}</dd></dl>
       {!selected.archived_at && <div className="actions"><button disabled={busy} onClick={() => startEdit(selected)}>編輯</button>
         <button className="secondary" disabled={busy} onClick={() => void archive()}>封存</button></div>}
     </article>}
+    </dialog>}
   </section>;
 }

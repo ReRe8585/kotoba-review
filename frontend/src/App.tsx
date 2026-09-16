@@ -120,7 +120,7 @@ export default function App() {
       <p className="eyebrow">日文學習・個人單字整理</p>
       <h1>kotoba-review</h1>
       <p>把遇見的單字留下來，讓每一次複習都有方向。</p>
-      <p>登入後可以整理自己的單字、完整讀音與筆記。匯入、複習與分析功能尚未開放。</p>
+      <p>登入後可以整理自己的單字、完整讀音與筆記，也能透過 CSV 批次匯入。複習與分析功能尚未開放。</p>
       <section className={user ? 'account-summary' : undefined} aria-labelledby="account-title">
         <h2 id="account-title">{user ? '目前帳號' : mode === 'login' ? '登入' : '註冊'}</h2>
         {checking ? <p>正在確認登入狀態…</p> : user ? <>
