@@ -95,10 +95,10 @@ export default function Reviews({onUnauthorized}: {onUnauthorized: () => void}) 
   }
 
   return <section className="review-page" aria-label="單字複習">
-    {!started && <header className="review-intro">
+    {!started && <header className="page-intro">
       <h2>先回想，再看答案</h2>
       <p>每張單字卡只會顯示日文詞彙。請先在心中回想完整讀音與中文意思，再翻面確認。</p>
-      <ol className="review-steps">{['看日文詞彙', '回想讀音與意思', '翻面後自評'].map((step, i) =>
+      <ol className="intro-items review-steps">{['看日文詞彙', '回想讀音與意思', '翻面後自評'].map((step, i) =>
         <li key={step}><span aria-hidden="true">{i + 1}</span>{step}</li>)}</ol>
     </header>}
     {started && <header className="review-toolbar">

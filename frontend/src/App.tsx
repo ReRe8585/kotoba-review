@@ -136,7 +136,7 @@ export default function App() {
       <div className="app-bar-inner">
         <span className="app-brand">Kotoba Review</span>
         <nav aria-label="主要導覽">
-          <a href="#words" aria-current={page === 'words' ? 'page' : undefined}>個人單字</a>
+          <a href="#words" aria-current={page === 'words' ? 'page' : undefined}>單字列表</a>
           <a href="#reviews" aria-current={page === 'reviews' ? 'page' : undefined}>複習</a>
           <a href="#progress" aria-current={page === 'progress' ? 'page' : undefined}>學習進度</a>
         </nav>
@@ -146,10 +146,9 @@ export default function App() {
     </header>}
     <main className={user ? 'signed-in' : undefined}>
       {!user && <>
-      <p className="eyebrow">日文學習・個人單字整理</p>
-      <h1>kotoba-review</h1>
+      <p className="eyebrow">日文學習・單字列表整理</p>
+      <h1>Kotoba Review</h1>
       <p>把遇見的單字留下來，讓每一次複習都有方向。</p>
-      <p>登入後可以整理自己的單字、完整讀音與筆記，透過 CSV 批次匯入，並複習已到期的單字。</p>
       </>}
       {!user && <section aria-labelledby="account-title">
         <h2 id="account-title">{mode === 'login' ? '登入' : '註冊'}</h2>

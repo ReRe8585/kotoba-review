@@ -154,17 +154,25 @@ export default function Words({onUnauthorized}: {onUnauthorized: () => void}) {
   }
 
   return <section className="words-workspace" aria-labelledby="words-title">
-    <h2 id="words-title">{archived ? '已封存單字' : '個人單字'}</h2>
+    <header className="page-intro">
+      <h2 id="words-title">把遇到的單字集中整理</h2>
+      <p>記錄散落在講義、考題與日常中的詞彙，透過讀音、意思與標籤快速查找，並安排複習。</p>
+      <ol className="intro-items review-steps">{['記錄詞彙', '快速查找', '安排複習'].map((item, index) =>
+        <li key={item}><span aria-hidden="true">{index + 1}</span>{item}</li>)}</ol>
+    </header>
+    <div className="words-panel">
+    <div className="words-primary-actions">
     <button disabled={busy} onClick={() => startEdit(null)}>新增單字</button>
     <button className="secondary import-button" disabled={busy} onClick={() => setImportOpen(true)}>匯入 CSV</button>
+    </div>
     {importOpen && <CsvImport onClose={() => setImportOpen(false)} onUnauthorized={() => unauthorized.current()}
       onRefresh={() => {
         setRows([]); setLoading(true); setArchived(false); setSearch(''); setQ(''); setPage(1); setSelected(null);
         setRevision(value => value + 1);
       }} />}
     <form className="word-toolbar" onSubmit={event => {event.preventDefault(); setSuccess(''); setPage(1); setQ(search); setRevision(value => value + 1);}}>
-      <label htmlFor="word-search">搜尋詞彙、讀音或中文意思</label>
-      <input id="word-search" value={search} onChange={event => setSearch(event.target.value)} />
+      <div className="word-search-field"><label htmlFor="word-search">搜尋詞彙、讀音或中文意思</label>
+      <input id="word-search" value={search} onChange={event => setSearch(event.target.value)} /></div>
       <button disabled={busy} type="submit">搜尋</button>
       <button type="button" className="secondary" disabled={busy} onClick={() => {
         setRows([]); setLoading(true); setArchived(!archived); setPage(1); setSelected(null); setSuccess('');
@@ -172,7 +180,7 @@ export default function Words({onUnauthorized}: {onUnauthorized: () => void}) {
     </form>
     <p role="status">{success}</p>
     {loading ? <p>載入中…</p> : <>
-      <p>共 {total} 筆 · 第 {page} 頁</p>
+      <p>{archived && '已封存單字 · '}共 {total} 筆 · 第 {page} 頁</p>
       {rows.length === 0 ? <p>沒有符合條件的單字。</p> : <ul className="word-list">{rows.map(word => <li key={word.id}>
         <button className="secondary" disabled={busy} onClick={() => void show(word.id)}>{word.term}</button>
         {word.reading && <p>讀音：{word.reading}</p>}<p>{word.meaning}</p>
@@ -182,6 +190,7 @@ export default function Words({onUnauthorized}: {onUnauthorized: () => void}) {
         <button disabled={busy || page * 20 >= total} onClick={() => setPage(page + 1)}>下一頁</button></div>
     </>}
     {!drawerOpen && <p className="error" role="status">{message}</p>}
+    </div>
     {drawerOpen && <dialog ref={dialog} className={`word-drawer${editing ? '' : ' details-drawer'}`} aria-labelledby="drawer-title"
       onCancel={event => {event.preventDefault(); closeDrawer();}}>
       <header className="drawer-header"><h2 id="drawer-title">{editing ? selected ? '編輯單字' : '新增單字' : '單字詳情'}</h2>
@@ -249,7 +258,7 @@ export default function Words({onUnauthorized}: {onUnauthorized: () => void}) {
             </dl>}
           <dl>
             {selected.source && <div className="details-field"><dt>來源</dt><dd>{selected.source}</dd></div>}
-            {(['example', 'notes'] as const).map(key => selected[key] && <div className="details-text-block" key={key}>
+            {(['example', 'notes'] as const).map(key => selected[key] && <div className="details-field" key={key}>
               <dt>{labels[key]}</dt><dd>{selected[key]}</dd>
             </div>)}
             {selected.tags.length > 0 && <div className="details-field"><dt>標籤</dt>

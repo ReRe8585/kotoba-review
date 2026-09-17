@@ -151,7 +151,7 @@ export default function Progress({
           </div>
           {data.active_words === 0 && (
             <p>
-              目前沒有未封存單字。<a href="#words">前往個人單字新增</a>
+              目前沒有未封存單字。<a href="#words">前往單字列表新增</a>
               ；已有的複習歷史仍會保留。
             </p>
           )}
