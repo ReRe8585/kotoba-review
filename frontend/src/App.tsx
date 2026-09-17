@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import Words from './Words';
 import Reviews from './Reviews';
+import Progress from './Progress';
 
-const currentPage = () => window.location.hash === '#reviews' ? 'reviews' : 'words';
+const currentPage = () => window.location.hash === '#progress' ? 'progress'
+  : window.location.hash === '#reviews' ? 'reviews' : 'words';
 
 type User = { id: number; email: string; timezone: string };
 type Status = 'loading' | 'ok' | 'error';
@@ -136,6 +138,7 @@ export default function App() {
         <nav aria-label="主要導覽">
           <a href="#words" aria-current={page === 'words' ? 'page' : undefined}>個人單字</a>
           <a href="#reviews" aria-current={page === 'reviews' ? 'page' : undefined}>複習</a>
+          <a href="#progress" aria-current={page === 'progress' ? 'page' : undefined}>學習進度</a>
         </nav>
         <div className="bar-account"><span title={user.email}>{user.email}</span>
           <button disabled={busy} onClick={() => void submit('logout')}>登出</button></div>
@@ -180,7 +183,8 @@ export default function App() {
           className={messageIsError ? 'error' : undefined}>{message}</p>
       {user && !busy && (page === 'words'
         ? <Words key={user.id} onUnauthorized={unauthorized} />
-        : <Reviews key={user.id} onUnauthorized={unauthorized} />)}
+        : page === 'reviews' ? <Reviews key={user.id} onUnauthorized={unauthorized} />
+        : <Progress key={user.id} onUnauthorized={unauthorized} />)}
       {!user && <section aria-labelledby="environment-title">
         <h2 id="environment-title">開發環境</h2>
         <p role="status" aria-live="polite">

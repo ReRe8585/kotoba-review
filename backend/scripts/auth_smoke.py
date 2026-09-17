@@ -41,6 +41,21 @@ code, logged_in = request("/api/auth/login", credentials)
 assert code == 200 and logged_in["user"] == registered["user"]
 code, me = request("/api/me?user_id=0&owner_id=0")
 assert code == 200 and me["user"] == registered["user"]
+assert request("/api/progress")[1]["review_count"] == 0
+code, created = request("/api/words", {"term": "ねこ", "reading": "ねこ", "meaning": "貓"})
+assert code == 201
+code, due = request("/api/reviews/due")
+assert code == 200 and due["total_due"] == 1
+card = due["words"][0]
+assert card["reading_eligible"] is False
+assert request(f"/api/reviews/{card['id']}", {
+    "meaning_recalled": True, "reading_recalled": None, "review_token": card["review_token"],
+})[0] == 201
+code, progress = request("/api/progress?range=all")
+assert code == 200 and progress["review_count"] == 1 and progress["due_words"] == 0
+assert progress["meaning_recall"] == {"recalled": 1, "total": 1, "rate": 1.0}
+assert progress["reading_recall"] == {"recalled": 0, "total": 0, "rate": None}
 assert request("/api/auth/logout", {})[0] == 204
+assert request("/api/progress")[0] == 401
 assert request("/api/me")[0] == 401
-print("HTTP smoke passed: public page, health, register, login, me, logout")
+print("HTTP smoke passed: public page, health, register, login, me, meaning-only review, progress, logout")

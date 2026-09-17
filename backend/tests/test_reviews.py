@@ -74,6 +74,7 @@ def test_six_intervals_cap_and_duplicate_stale_tokens(signed, app, clock):
         history = db.session.scalars(db.select(ReviewHistory).order_by(ReviewHistory.id)).all()
         assert len(history) == 8
         assert all(row.meaning_recalled and row.reading_recalled for row in history)
+        assert all(row.reading_eligible is True for row in history)
         assert all(row.word_id == word["id"] for row in history)
 
 
@@ -102,6 +103,7 @@ def test_meaning_only_null_reading(signed, app, clock, meaning, stage):
     with app.app_context():
         row = db.session.scalar(db.select(ReviewHistory))
         assert row.reading_recalled is None and row.meaning_recalled is meaning
+        assert row.reading_eligible is False
 
 
 def test_batch_order_archive_future_and_abandon(signed, app, clock):
@@ -197,4 +199,30 @@ def test_auth_csrf_isolation_and_strict_payload(signed, app, clock):
         row = db.session.scalar(db.select(ReviewHistory))
         assert row.user_id == db.session.get(Word, card["id"]).user_id
         assert set(ReviewHistory.__table__.columns.keys()) == {
-            "id", "user_id", "word_id", "reviewed_at", "meaning_recalled", "reading_recalled"}
+            "id", "user_id", "word_id", "reviewed_at", "meaning_recalled", "reading_recalled", "reading_eligible"}
+
+
+@pytest.mark.parametrize("term,reading", [("カタカナ", "かたかな"), ("ﾎﾟｽﾄ", "ぽすと"),
+                                         ("AI", "えーあい"), ("123", "いちにさん")])
+def test_non_kanji_with_reading_is_meaning_only(signed, app, clock, term, reading):
+    word = create(signed, term=term, reading=reading).json["word"]
+    card = due(signed)["words"][0]
+    assert card["reading"] == reading and card["reading_eligible"] is False
+    assert answer(signed, card, True, True).status_code == 400
+    assert answer(signed, card, True, False).status_code == 400
+    assert answer(signed, card, True, None, reading_eligible=True).status_code == 400
+    result = answer(signed, card, True, None)
+    assert result.status_code == 201 and result.json["review"]["reading_eligible"] is False
+    assert schedule(app, word["id"]) == (1, clock[0] + timedelta(days=1), clock[0])
+    with app.app_context():
+        row = db.session.scalar(db.select(ReviewHistory))
+        assert row.reading_recalled is None and row.reading_eligible is False
+    clock[0] += timedelta(days=1)
+    assert answer(signed, due(signed)["words"][0], False, None).status_code == 201
+    assert schedule(app, word["id"])[0] == 0
+
+
+@pytest.mark.parametrize("term", ["食べる", "𠮷", "々", "〇"])
+def test_kanji_eligibility_uses_existing_word_rule(signed, term):
+    create(signed, term=term, reading="あ")
+    assert due(signed)["words"][0]["reading_eligible"] is True

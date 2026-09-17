@@ -73,7 +73,15 @@ class Word(db.Model):
 
 class ReviewHistory(db.Model):
     __tablename__ = "review_history"
-    __table_args__ = (Index("ix_review_history_user_word", "user_id", "word_id"),)
+    __table_args__ = (
+        Index("ix_review_history_user_word", "user_id", "word_id"),
+        CheckConstraint(
+            "reading_eligible IS NULL OR "
+            "(reading_eligible = true AND reading_recalled IS NOT NULL) OR "
+            "(reading_eligible = false AND reading_recalled IS NULL)",
+            name="ck_review_history_reading_eligibility",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
@@ -81,3 +89,4 @@ class ReviewHistory(db.Model):
     reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     meaning_recalled: Mapped[bool] = mapped_column(Boolean, nullable=False)
     reading_recalled: Mapped[bool | None] = mapped_column(Boolean)
+    reading_eligible: Mapped[bool | None] = mapped_column(Boolean)

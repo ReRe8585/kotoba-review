@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-type Card = {id: number; term: string; reading: string | null; meaning: string; review_token: string};
+type Card = {id: number; term: string; reading: string | null; meaning: string; reading_eligible: boolean; review_token: string};
 const ratings = [
   {label: '都想不起來', meaning: false, reading: false},
   {label: '只記得意思', meaning: true, reading: false},
@@ -139,7 +139,7 @@ export default function Reviews({onUnauthorized}: {onUnauthorized: () => void}) 
               </dl>
               </div>
               <footer className="review-footer"><div className="review-ratings" aria-label="選擇這次的回想情況">{ratings.map((rating, i) =>
-                (card.reading ? rating.reading !== null : rating.reading === null) &&
+                (card.reading_eligible ? rating.reading !== null : rating.reading === null) &&
                 <button className="secondary" key={rating.label} disabled={busy || blocked} onClick={() => void submit(i)}>{rating.label}</button>)}</div></footer>
             </>}
           </div>

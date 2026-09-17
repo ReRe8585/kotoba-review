@@ -23,7 +23,7 @@
 
 ## 仍待確認
 
-後續分析 REST API 與正式部署方式。單字、匯入與複習 API 已確認，見 [單字規格](words.md)；認證見 [認證規格](authentication.md)。
+正式部署方式。進度 API 見單字規格。單字、匯入與複習 API 已確認，見 [單字規格](words.md)；認證見 [認證規格](authentication.md)。
 
 ## 第 2 階段開發環境
 
@@ -57,3 +57,10 @@
 - GET 發回以伺服器 SECRET_KEY 簽署的卡片快照 token，POST 鎖定本人 word row 後核對目前答案與排程、確實到期才接受；更新單字／封存使用同一 row lock。歷史和排程同交易提交。token 不取代 Session 或 CSRF，不存 session 資料表。
 - 以原生 hash 導覽分開單字與複習頁，置頂列提供導覽、帳號及登出；React state 保存單輪進度與翻面狀態，CSS 3D 翻面；隱藏面的內容不掛載。prefers-reduced-motion 直接切換。離開或重新整理不保留本輪 UI，但已提交歷史保留。
 - 所有複習回應 no-store，health 與 app 啟動仍不連資料庫；沿用既有套件、Docker 與 CI。
+
+## 第 7 階段最小進度
+
+- review_history 新增 nullable reading_eligible，舊資料保留 null；CHECK 保證已知資格 true 搭配布林讀音結果、false 搭配 null。不新增統計表或套件。
+- GET /api/progress 使用 PostgreSQL 聚合目前單字與期間歷史，再查最近 10 筆；每次查詢均限制 current_user，歷史 join 也驗證 word owner。沿用既有 user_id 開頭索引，本階段未新增索引或做查詢計畫效能測試。
+- 以同一 UTC 查詢時間及 ZoneInfo(current_user.timezone) 決定期間。回應 no-store，不快取；health 不依賴資料庫。
+- #progress 為獨立 React 頁面，原生 fetch、CSS 卡片及表格，沿用導覽、Session 與既有 CI。
