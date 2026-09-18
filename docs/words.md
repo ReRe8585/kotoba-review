@@ -1,6 +1,8 @@
-# 第 4 階段：個人單字與封存
+# 單字、CSV、複習與進度 API
 
-所有單字 API 需 Session 登入；只以 current_user 決定擁有者。首頁公開。
+本文件描述目前欄位與 API 契約；所有以下 API 需 Session 登入，只以 current_user 決定擁有者。POST／PATCH 需 CSRF；共通認證與錯誤格式見 [認證 API](authentication.md)，排程及統計語意見 [領域規則](domain-rules.md)。首頁公開。
+
+實作來源：[words.py](../backend/app/words.py)、[csv_import.py](../backend/app/csv_import.py)、[reviews.py](../backend/app/reviews.py)、[progress.py](../backend/app/progress.py)。
 
 ## 欄位與正規化
 
@@ -17,32 +19,46 @@
 | example、notes | 選填，最多 800 字元，可換行 |
 | source | 選填，單行純文字最多 100 字元，不抓取內容 |
 | jlpt_level | null 或 N1–N5 |
-| tags | JSONB 字串陣列，最多 10 個，每個 trim、NFC 後 1–20 字元，單行且禁止包含 ASCII `\|`，移除完全相同的重複值，不合併大小寫 |
+| tags | JSONB 字串陣列，輸入最多 10 個（去重前檢查），每個 trim、NFC 後 1–20 字元，單行且禁止包含 ASCII `\|`，移除完全相同的重複值，不合併大小寫 |
 
 比較鍵以 NFKC 統一全半形，不合併平片假名或英文大小寫。讀音格式以 NFKC 後檢查，允許半形片假名。純假名省略讀音時以詞彙作為比較讀音；其他非漢字詞彙省略時使用空比較值。顯示不補讀音、不使用 ruby、不拼接假名。密碼規則不變。一般請求限制維持 16 KiB，超限回 JSON 413；CSV 上傳例外見下節。
 
-## REST API
+## 單字 REST API
 
-- POST /api/words：新增，201，回傳 {word}。
-- GET /api/words：回傳 {words, total, page, per_page}；q 字面子字串搜尋詞彙、讀音、中文意思（最多 100 字元，詞彙／讀音以 NFKC 比較鍵搜尋）；archived=false/true；page 1–1000000，per_page 預設 20、最多 100。created_at DESC、id DESC。拒絕未知或重複查詢參數。
-- GET /api/words/{id}：本人單筆（含封存），回傳 {word}。
-- PATCH /api/words/{id}：局部更新，驗證合併後完整資料，回傳 {word}。
-- POST /api/words/{id}/archive：空 JSON 物件，回傳 {word}；重複封存成功且保留原時間。
-- GET /api/words/tags：本人所有單字含封存的去重標籤，依 Unicode 碼點固定排序，回傳 {tags}。
+word response 包含 id、上表九個業務欄位、created_at、updated_at、archived_at；日期為 ISO timestamp，選填空值為 null、tags 為陣列。不回傳 user_id、正規化鍵或排程欄位。
 
-未登入 401（缺少 CSRF 的寫入依既有機制可先回 400）；他人／不存在 ID 一律 404。驗證 400 附 error.fields，重複或編輯封存資料 409。拒絕 user_id、owner_id、系統欄位與未知欄位。所有個人回應 no-store；POST/PATCH 保留 CSRF。
+| Method / path | Request | 成功 response |
+| --- | --- | --- |
+| POST /api/words | JSON 業務欄位；term、meaning 必填，含漢字時 reading 必填；拒絕未知／系統欄位 | 201 `{word}` |
+| GET /api/words | q、archived、page、per_page；預設空搜尋、false、1、20 | 200 `{words, total, page, per_page}` |
+| GET /api/words/{id} | 無 body，可讀本人封存資料 | 200 `{word}` |
+| PATCH /api/words/{id} | 非空 JSON 的可修改欄位；合併既有資料後驗證完整內容 | 200 `{word}` |
+| POST /api/words/{id}/archive | 必須是空 JSON `{}` | 200 `{word}`；重複封存保留原時間 |
+| GET /api/words/tags | 無 body | 200 `{tags}`；含封存、去重後 Unicode 排序 |
+
+列表 q 為詞彙／讀音／意思的字面子字串搜尋，最多 100 碼點；詞彙／讀音用 NFKC 比較鍵，LIKE 特殊字元會 escape。archived 僅接受 false／true，page 為 1–1000000，per_page 為 1–100；排序 created_at DESC、id DESC。拒絕未知或重複列表 query。tags 與單筆 GET 未實作同樣的 query 白名單，不將額外 query 作為授權來源。
+
+| HTTP status | error.code | 情況 |
+| --- | --- | --- |
+| 400 | invalid_fields | JSON shape、未知／系統欄位、空 PATCH 或非空封存 body |
+| 400 | validation_failed | 欄位驗證失敗，error.fields 包含各欄原因 |
+| 400 | invalid_query | 列表搜尋／分頁參數錯誤 |
+| 400 | csrf_failed | CSRF 驗證失敗，可能先於認證 |
+| 401 | authentication_required | 未登入或 Session 到期 |
+| 404 | request_failed | 他人或不存在 ID |
+| 409 | word_exists／word_archived | active 比較鍵重複／編輯封存資料 |
+| 413 | request_failed | 一般 body 超過 16 KiB |
+| 503 | database_unavailable | DB 操作失敗 |
+
+所有個人成功與失敗回應 no-store。沒有 DELETE、還原或任意指定 owner 的 endpoint。
 
 封存保留資料、不提供還原、封存資料唯讀；允許重新新增相同單字。未封存 (user_id, normalized_term, normalized_reading) 部分唯一索引保證重複限制；同詞不同讀音允許，不同意思不解除限制。
 
-單字詳情 drawer 以主摘要（日文詞彙、獨立讀音、中文意思）及補充資訊分區，欄位名稱小而淡、內容大而深。沒有值的選填欄位隱藏；短欄位桌機兩欄、窄螢幕單欄，例句／筆記保留空白與換行，標籤採 chip。固定 header 的 X 按鈕標示「關閉單字詳情」，固定 footer 保留編輯與封存；內容獨立捲動，不改變資料或操作規則。
+## 介面與驗證
 
-## 範圍與驗證
+單字詳情及編輯使用 drawer，選填空欄不顯示，例句／筆記保留換行；封存詳情唯讀。標籤支援本人既有值及自由新增，不提供標籤管理／篩選 API。手動驗收清單見 [開發與驗收紀錄](development-plan.md)。
 
-沿用既有套件，不新增 tags 表、永久刪除、分析、題目或內建內容。表單提供本人既有標籤點選及自由新增，不做標籤管理或篩選。第 5 階段加入下列 CSV 匯入，第 6 階段加入最小複習。
-
-執行 PostgreSQL pytest、migration upgrade/check、TypeScript、build、Compose config 與 HTTP health smoke。不執行 migration 降級往返或真正並行新增測試；不新增前端／瀏覽器自動化及測試套件。測試 fixture 依序清 review_history、words、users。手動驗收見 README。
-
-## 第 5 階段 CSV 匯入
+## CSV 匯入
 
 ### 檔案格式
 
@@ -60,31 +76,39 @@ term,reading,meaning,part_of_speech,example,notes,tags,jlpt_level,source
 
 ### API 與限制
 
-`POST /api/words/import`：multipart/form-data，僅一個 `file`，不接受其他 form／query 欄位。Session 與 X-CSRFToken 必須有效，擁有者由 current_user 判定，回應 no-store。HTTP 200 表示處理完成（可全部列失敗）；格式錯誤 400、未登入 401、大小／列數超限 413。CSRF 失敗依既有機制回 400。
+`POST /api/words/import`：multipart/form-data，僅一個 `file`，不接受其他 form／query 欄位。Session 與 X-CSRFToken 必須有效，擁有者由 current_user 判定，回應 no-store。HTTP 200 表示處理完成（可全部列失敗）；格式錯誤 400、未登入 401、大小／列數超限 413。CSRF 失敗依既有機制回 400；逐列處理中的 DB 中斷回 503 並附部分結果。
 
-檔案本體最多 1 MiB（1,048,576 bytes），最多 500 筆非空資料記錄，失敗列亦計入；多行儲存格算一筆。Flask 全域 MAX_CONTENT_LENGTH 保持 16 KiB；在 csrf.init_app 之前註冊的 before_request，針對此 endpoint 使用 Flask 3.1 的 request.max_content_length 設為 1 MiB + 64 KiB（multipart 開銷），不是在 route 解析之後才放寬。route 再有界讀取 file，單獨驗證 1 MiB 檔案上限。
+檔案本體最多 1 MiB（1,048,576 bytes），最多 500 筆非空資料記錄，失敗列亦計入；多行儲存格算一筆。Flask 全域 MAX_CONTENT_LENGTH 保持 16 KiB；在 csrf.init_app 之前註冊的 before_request，針對此 endpoint 使用 Flask 3.1 的 request.max_content_length 設為 1 MiB + 64 KiB（multipart 開銷），不是在 route 解析之後才放寬。同時設定 request.max_form_parts = 2；route 再有界讀取 file，單獨驗證 1 MiB 檔案上限。後端依內容解析，不以副檔名或上傳檔案 MIME 作為格式保證。
 
-回應包含 summary：total、succeeded、failed、unknown、not_processed、skipped_blank_rows；前五項中 total 等於各狀態筆數之和，空白記錄另計。results 按順序包含 record（標頭後 CSV 記錄序號，含略過記錄）、line（實體起始行）、status，以及成功的 word_id 或失敗的 error（code、message、fields）。多行內容與空行不會使實體行號失準。tags 欄位失敗訊息追加「CSV 標籤請使用 | 分隔，例如：動詞|講義」。
+回應包含 summary：total、succeeded、failed、unknown、not_processed、skipped_blank_rows；前五項中 total 等於各狀態筆數之和，空白記錄另計。results 按順序包含 record（row - 1，包含標頭前後的空白記錄，不是重新從標頭後起算）、line（實體起始行）、status，以及成功的 word_id 或失敗的 error（code、message、fields）。多行內容與空行不會使實體行號失準。tags 欄位失敗訊息追加「CSV 標籤請使用 | 分隔，例如：動詞|講義」。
 
-results 新增 row（試算表列號，含標頭及空白列，儲存格內換行不增加列號）。畫面僅顯示「第 N 列 · 成功／失敗」，無額外清單序號；record、line 留作 API 診斷資訊。若標頭前有空白列，row 仍包含它們，record 為 row - 1。例如首列資料含內部換行時，row 可為 2、5、7，line 則為 2、6、8。重複訊息簡化為「已有相同詞彙與讀音的單字。」，但只檢查未封存資料的行為不變。
+results 的 row 為試算表列號，含標頭及空白列，儲存格內換行不增加列號。畫面僅顯示「第 N 列 · 成功／失敗」，無額外清單序號；record、line 留作 API 診斷資訊。若標頭前有空白列，row 仍包含它們，record 為 row - 1。例如首列資料含內部換行時，row 可為 2、5、7，line 則為 2、6、8。重複訊息簡化為「已有相同詞彙與讀音的單字。」，但只檢查未封存資料的行為不變。
+
+### 錯誤碼
+
+- 整份 400：invalid_file（multipart／file 欄位）、invalid_encoding（非 UTF-8）、invalid_csv（標頭、解析或無資料）。
+- 整份 413：file_too_large、too_many_rows；multipart request 本身超限由共通 handler 回 request_failed。
+- HTTP 200 中單列 failed：invalid_columns、validation_failed、word_exists；HTTP 200 不代表每列都成功。
+- 處理中 503：頂層 import_interrupted，當列 unknown 的 error.code 為 database_unavailable；尚未進入逐列處理的 DB 失敗沿用共通 503。
+- 認證／CSRF 沿用共通 401／400。
 
 ### Partial success 與交易
 
 完整解析、檢查限制後按檔案順序處理，每列獨立 flush／commit。第一筆合法寫入保留，後續相同鍵回 word_exists；前列驗證失敗不占鍵。與本人既有未封存單字重複也失敗，不覆寫／合併；封存版本與其他使用者資料不阻擋新增。既有部分唯一索引為最終保障，衝突 rollback 該列後繼續。
 
-其他資料庫故障停止處理並回 503：已確認提交的列保留，當列標記 unknown、後續 not_processed，不把任意資料庫錯誤當重複。不保存 SQL 參數或上傳內容至 log。網路中斷／commit 回覆不確定時不自動重試，介面要求先檢查列表再重傳；本階段不模擬系統中斷測試。
+其他資料庫故障停止處理並回 503：已確認提交的列保留，當列標記 unknown、後續 not_processed，不把任意資料庫錯誤當重複。不保存 SQL 參數或上傳內容至 log。網路中斷／commit 回覆不確定時不自動重試，介面要求先檢查列表再重傳；目前沒有系統中斷模擬測試。
 
 ### 前端
 
 列表上方「匯入 CSV」開啟獨立 drawer，檔案附近固定顯示「標籤以 | 分隔，例如：動詞|講義」及範例下載；一般單字表單不顯示此 CSV 說明。FormData 使用瀏覽器 boundary，匯入 timeout 為 60 秒；提交時禁止重複點擊與關閉，無自動重送。結果留在當次畫面，可只看失敗／未完成；成功或未知結果會刷新未封存列表及標籤建議，清除搜尋並返回第一頁。沒有背景工作、通知、歷史、匯出、Excel 或 Google Sheets 串接。
 
-## 第 6 階段最小複習
+## 複習
 
 ### 排程與資料
 
 migration `6b23cd45ef67` 新增 words.review_stage（0–6，預設 0）、next_review_at（UTC，預設 now()）、last_reviewed_at（UTC，可為 null），保留既有資料且立即到期。新建單字（包括沿用既有匯入建立的單字）使用同一預設值；未封存到期查詢有 (user_id, next_review_at, id) 部分索引。
 
-review_history 保存 id、user_id → users、word_id → words、reviewed_at、meaning_recalled（boolean）與 reading_recalled（nullable boolean），不保存暫存輸入或建立 review session table。不提供歷史管理 API；第 7 階段僅提供統計與最近活動讀取。封存單字保留所有歷史。
+review_history 保存 id、user_id → users、word_id → words、reviewed_at、meaning_recalled（boolean）與 reading_recalled（nullable boolean），不保存暫存輸入或建立 review session table。不提供歷史管理 API；進度 API 僅提供統計與最近活動讀取。封存單字保留所有歷史。
 
 只選本人未封存且 next_review_at <= 現在時間的單字，按 next_review_at ASC、id ASC，固定上限 20。一次讀取不改排程。任一需回想項目未記得，review_stage = 0 並於作答起 24 小時後到期；全部記得升階，最高 6，六階依序為 1、3、7、14、30、60 天。term 不含漢字時，即使 reading 有值也僅看 meaning_recalled，reading_recalled 必須為 null。每天固定 24 小時，不採曆日計算。
 
@@ -92,13 +116,13 @@ PATCH 後正規化的 term、reading 或 meaning 有改變，重設 stage = 0、
 
 ### REST API
 
-`GET /api/reviews/due` 不接受查詢參數，回傳目前總待複習數與最多 20 筆卡片：
+`GET /api/reviews/due` 不接受查詢參數，HTTP 200 回傳目前總待複習數與最多 20 筆卡片（token 值僅為格式示意）：
 
 ```json
 {"total_due": 21, "words": [{"id": 1, "term": "食べる", "reading": "たべる", "meaning": "吃", "reading_eligible": true, "review_token": "opaque-signed-snapshot"}]}
 ```
 
-答案隨卡片傳至前端，但揭示前不呈現在畫面或可近用樹中；不作自動判分。review_token 是伺服器以 SECRET_KEY 簽署的答案／排程快照，不能自行產生或替代登入。metadata 編輯不使卡片失效。
+答案隨卡片傳至前端，但揭示前不呈現在畫面或可近用樹中；不作自動判分。review_token 是以 SECRET_KEY 對規則識別字、word id、owner、答案、stage、next_review_at 與 last_reviewed_at 計算的 HMAC-SHA256；不是 JWT 或 server-side session，不能取代登入與 CSRF。metadata 編輯不使卡片失效。
 
 `POST /api/reviews/{word_id}` 使用 Session 與 X-CSRFToken，JSON 恰好包含：
 
@@ -112,25 +136,21 @@ PATCH 後正規化的 term、reading 或 meaning 有改變，重設 stage = 0、
 {"review": {"review_stage": 0, "next_review_at": "2026-09-17T08:00:00+00:00", "reviewed_at": "2026-09-16T08:00:00+00:00", "meaning_recalled": true, "reading_recalled": false, "reading_eligible": true}}
 ```
 
-未登入 JSON 401（缺 CSRF 寫入可能先回 400），他人與不存在 ID 均 404，格式／自評錯誤 400。封存、未到期、卡片快照失效或重複提交均 409 `review_stale`，前端只提示「這張卡片已更新或不再待複習，請重新載入待複習單字。」，不追加斷線說明、不自動重送；資料庫錯誤沿用 503。個人成功與失敗回應均 no-store；請求沿用 16 KiB 上限。
+未登入 JSON 401（缺 CSRF 寫入可能先回 400），他人與不存在 ID 均 404，JSON 欄位錯誤回 400 invalid_review，自評型別錯誤回 400 invalid_recall；GET query 錯誤為 400 invalid_query。封存、未到期、卡片快照失效或重複提交均 409 `review_stale`，前端只提示「這張卡片已更新或不再待複習，請重新載入待複習單字。」，不追加斷線說明、不自動重送；資料庫錯誤沿用 503。個人成功與失敗回應均 no-store；請求沿用 16 KiB 上限。
 
 提交時先鎖定本人 word row，再核對到期與快照；單字編輯、封存採同一 row lock。作答時間採取得鎖後的 UTC 時間；寫入 history 與 schedule 為同一交易。重複提交即使等到下次到期，也因快照過時而被拒絕。中途離開只放棄本機未作答狀態，已提交資料保留。
 
 ### 前端與驗證
 
-登入後以固定置頂導覽列切換個人單字、複習與學習進度頁面，帳號資訊及登出位於導覽列。採原生 hash 導覽（#words／#reviews／#progress），支援重新整理與瀏覽器上一頁／下一頁，不新增套件。開始前使用最大寬 720px 的置中介紹「先回想，再看答案」與三步驟說明，搭配單張「今日待複習」狀態卡；數量沿用 API 回傳的總待複習數（不限於本輪 20 筆，不改成曆日篩選）。有資料時顯示本輪最多 20 筆、開始複習及重新整理；0 筆時顯示新增單字提示並只保留重新整理。按開始時再次取得最新卡片，以等寬 toolbar 顯示目前筆數／本輪總數、已完成進度與結束複習。移除頁面標題及外層卡片，主卡最大寬 760px、高 460px，長內容可捲動；正面置中顯示醒目的日文詞彙，不提供讀音或意思輸入欄位。按卡片內帶分隔線 footer 的「顯示答案 →」後顯示完整答案並自評。背面維持相同尺寸及 footer，以 2×2 等尺寸按鈕呈現四個選項；詞彙不含漢字時只有兩個意思選項。
+`#reviews` 使用原生 hash 導覽。開始時重新取得最多 20 筆卡片，正面只顯示詞彙，翻面後自評；非漢字只有兩個意思選項。隱藏面不掛載內容並設 aria-hidden，CSS 支援減少動態效果。提交成功才前進，完成後統計本輪自評並刷新剩餘數量。
 
-詞彙含漢字時自評為「都想不起來／只記得意思／只記得讀音／意思和讀音都記得」；詞彙不含漢字時（即使 reading 有值）為「想不起意思／記得意思」。提交成功換下一張並回到正面。不收集、傳送、儲存或分析使用者的回想文字。
+斷線不自動重送，提醒最後一次提交可能已儲存；review_stale 只提示卡片已更新，要求重載。pytest 覆蓋排程、資格、過時提交、隔離、編輯／封存與資料升級；沒有真正 row-lock 競態測試。手動清單見 [開發與驗收紀錄](development-plan.md)。
 
-CSS 3D transform 翻面，隱藏面不掛載內容並設 aria-hidden，避免 Tab 或螢幕閱讀器重複存取；減少動態效果偏好直接切換。完成顯示本輪完成數及各自評數量，重新取得剩餘數量，有剩餘時可「繼續複習」。重新載入開始新一輪；斷線時明示最後一次提交可能已儲存，不自動重試。
-
-pytest 覆蓋到期、上限／排序、六段間隔／封頂、失敗重設、meaning-only、隔離／CSRF、過時提交、編輯重設、封存保留歷史、中途離開及舊資料向前升級。CI 沿用全套 pytest 與前端檢查，不加套件或瀏覽器自動化。桌機／窄螢幕、鍵盤、螢幕閱讀器與減少動態效果的手動驗收見 README。
-
-## 第 7 階段最小進度分析
+## 學習進度
 
 migration `7c34de56fa78` 新增 review_history.reading_eligible nullable boolean，無預設值、不回填舊紀錄。true 時 reading_recalled 必須非 null；false 時必須 null，以 CHECK 約束保障；null 資格保留舊 reading_recalled。新作答以既有 has_kanji 判斷當下正規化詞彙（CJK 漢字、々、〆、〇），寫入不可變的資格；卡片回傳 reading_eligible 供前端顯示兩個或四個按鈕。更新前的卡片 token 失效，需重新載入。
 
-`GET /api/progress?range=7d`，range 僅接受 7d（預設）、30d、all；未知或重複參數回 400。Session 未登入回 JSON 401；成功及失敗均 no-store。不接受使用者 ID。使用帳號 timezone 的曆日，區間 `[from, as_of)`，all 的 from 為 null。7 天指今天及前 6 天，30 天指今天及前 29 天；畫面標示「含今天，截至目前」。
+`GET /api/progress?range=7d`，range 僅接受 7d（預設）、30d、all；未知或重複參數回 400 invalid_query；帳號時區無效回 503 invalid_timezone，DB 錯誤回 503 database_unavailable。成功為 HTTP 200。Session 未登入回 JSON 401；成功及失敗均 no-store。不接受使用者 ID。使用帳號 timezone 的曆日，區間 `[from, as_of)`，all 的 from 為 null。7 天指今天及前 6 天，30 天指今天及前 29 天；畫面標示「含今天，截至目前」。
 
 回應欄位：
 
@@ -141,6 +161,6 @@ migration `7c34de56fa78` 新增 review_history.reading_eligible nullable boolean
 - reading_unknown_count：期間資格為 null 的舊紀錄數，僅供說明讀音排除，仍納入意思及完成次數。
 - recent_reviews：期間最近 10 筆，依作答時間及 id 倒序；含 id、word_id、目前 term、archived、reviewed_at、meaning_recalled、reading_recalled、reading_eligible。不因後續編輯改寫歷史判定。
 
-前端使用 #progress 獨立頁，五項指標與最近活動表；無紀錄顯示空狀態、讀音分母 0 顯示尚無資料；只有封存單字時目前數量為 0，歷史照常顯示。載入與錯誤不顯示成零值，支援重新整理、鍵盤與窄螢幕。不新增圖表、快取、背景工作或統計歷史表。
+前端使用 `#progress` 獨立頁，五項指標與最近活動表；無紀錄顯示空狀態、讀音分母 0 顯示尚無資料；只有封存單字時目前數量為 0，歷史照常顯示。載入與錯誤不顯示成零值，支援重新整理、鍵盤與窄螢幕。不新增圖表、快取、背景工作或統計歷史表。
 
 pytest 覆蓋分母、舊資格、封存、目前詞彙、最近 10 筆及穩定排序、台北午夜與兩端區間邊界、認證／隔離／CSRF、非漢字有讀音的意思自評與 migration 資料保留。沿用 CI 與手動驗收，不加入新框架。
